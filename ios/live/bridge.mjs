@@ -20,5 +20,5 @@ export function feed(text,w,h,time) {
   const count=tracker.moves.length;
   tracker.feed(pixels(text,w*h),w,h,time);
   return JSON.stringify({status:tracker.status,orientation:tracker.orientation,boardFound:!!tracker.box,
-    skipped:tracker.skipped,move:tracker.moves.length>count ? tracker.moves.at(-1) : null});
+    skipped:tracker.skipped,moves:tracker.moves.slice(count)});
 }

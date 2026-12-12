@@ -49,7 +49,7 @@ final class CaptureSession: ObservableObject {
         sharedJSON = nil
         kifURL = nil
         generation = UUID()
-        var initialReport = ProbeReport(schemaVersion: 2, appVersion: "0.2.0", systemVersion: UIDevice.current.systemVersion,
+        var initialReport = ProbeReport(schemaVersion: 2, appVersion: "0.2.1", systemVersion: UIDevice.current.systemVersion,
             startedAt: Date(), elapsedSeconds: 0, state: "取得中",
             profileScreenRecordingAllowed: profile.allowed, profileInspection: profile.detail)
         initialReport.live = LiveState(orientation: orientation)

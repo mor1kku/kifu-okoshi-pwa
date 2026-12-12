@@ -55,14 +55,14 @@ jobs:
           codesign --display --entitlements :- ios-artifact/Payload/KifuCaptureProbe.app > ios-artifact/requested-entitlements.plist
           python3 ios/verify_bundle.py ios-artifact/Payload/KifuCaptureProbe.app ios-artifact/requested-entitlements.plist
           cd ios-artifact
-          zip -qry KifuCaptureProbe-0.2.0-resign.ipa Payload
-          shasum -a 256 KifuCaptureProbe-0.2.0-resign.ipa > SHA256SUMS.txt
+          zip -qry KifuCaptureProbe-0.2.1-resign.ipa Payload
+          shasum -a 256 KifuCaptureProbe-0.2.1-resign.ipa > SHA256SUMS.txt
           cp ../ios/README.md README.md
           cp ../ios/APPLE-SAMPLE-LICENSE.txt APPLE-SAMPLE-LICENSE.txt
           printf '%s\n' '${{ github.sha }}' > SOURCE-COMMIT.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: KifuCaptureProbe-0.2.0-resign
+          name: KifuCaptureProbe-0.2.1-resign
           retention-days: 30
           if-no-files-found: error
           path: |

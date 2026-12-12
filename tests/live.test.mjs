@@ -46,9 +46,28 @@ test('途中局面と黒い映像から初期配置や指し手を作らない',
   bridge.start('auto');
   for (const frame of [new Uint8Array(w*h),image(p)]) {
     const result=JSON.parse(bridge.feed(Buffer.from(frame).toString('base64'),w,h,frame[0]));
-    assert.equal(result.boardFound,false);assert.equal(result.move,null);
+    assert.equal(result.boardFound,false);assert.deepEqual(result.moves,[]);
   }
   assert.throws(()=>bridge.feed('AA',w,h,1),/長さ/);
+});
+
+test('打ちと応手が重なったときは直前の画像と両方の合法性が必要',()=>{
+  const tracker=new Tracker('sente');
+  const p=tracker.position;
+  for(const usi of ['7g7f','3c3d','8h2b+','3a2b']) assert.ok(p.doMove(p.createMoveByUSI(usi)));
+  const codes=Square.all.map(s=>p.board.at(s)?.sfen || '');
+  const first={move:p.createMoveByUSI('B*5e'),from:-1,to:40,fit:.04};
+  const filled=codes.map(Boolean);
+  filled[40]=true;filled[4]=false;filled[12]=true;
+  tracker.ink=.2;
+  const paired=()=>tracker.pairedDrop(first,filled,filled.map(v=>v?.25:0),()=>.04,codes,1);
+  assert.equal(paired(),null);
+  tracker.replyEvidence={from:4,to:12,time:0};
+  assert.equal(paired(),null);
+  tracker.replyEvidence.time=.95;
+  assert.equal(paired()?.usi,'5a6b');
+  filled[20]=false;
+  assert.equal(paired(),null);
 });
 
 test('JSCore用の受け渡しで同じ手を二重に数えない',()=>{
@@ -57,6 +76,6 @@ test('JSCore用の受け渡しで同じ手を二重に数えない',()=>{
   const feed=t=>JSON.parse(bridge.feed(Buffer.from(image(p)).toString('base64'),w,h,t));
   assert.equal(feed(0).boardFound,true);
   p.doMove(p.createMoveByUSI('2g2f'));
-  const rows=[feed(.3),feed(.4),feed(.5)].filter(row=>row.move);
-  assert.deepEqual(rows.map(r=>r.move.usi),['2g2f']);
+  const rows=[feed(.3),feed(.4),feed(.5)].flatMap(row=>row.moves);
+  assert.deepEqual(rows.map(r=>r.usi),['2g2f']);
 });

@@ -34,7 +34,7 @@ private struct LiveResult: Decodable {
     let orientation: String
     let boardFound: Bool
     let skipped: Int
-    let move: LiveMove?
+    let moves: [LiveMove]
 }
 
 enum LiveFailure: LocalizedError {
@@ -48,7 +48,8 @@ enum LiveFailure: LocalizedError {
 final class LiveReader {
     private let context: JSContext
     private let feed: JSValue
-    private let renderer = CIContext(options: [.cacheIntermediates: false])
+    // 別アプリの表示中もGPUコマンドの実行に依存しない。
+    private let renderer = CIContext(options: [.cacheIntermediates: false, .useSoftwareRenderer: true])
     private let gray = CGColorSpaceCreateDeviceGray()
     private var lastFrame = -1.0
     private let decoder = JSONDecoder()
@@ -96,6 +97,6 @@ final class LiveReader {
         state.orientation = result.orientation
         state.boardFound = result.boardFound
         state.skipped = result.skipped
-        if let move = result.move { state.moves.append(move) }
+        state.moves.append(contentsOf: result.moves)
     }
 }

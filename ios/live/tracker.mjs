@@ -129,7 +129,24 @@ export class Tracker {
     this.status='初期配置を検出しました。初手を待っています';
   }
   skip(message) {
-    this.pending=null; this.status=message; this.skipped++;
+    this.pending=null; this.replyEvidence=null; this.status=message; this.skipped++;
+  }
+  // 打った直後に応手まで映ったときは、先に見えた相手駒の移動も根拠にする。
+  pairedDrop(first,filled,weights,cost,codes,time) {
+    if(first.from>=0 || first.fit>this.ink*.55 || !this.replyEvidence || time-this.replyEvidence.time>.3) return null;
+    const {from,to}=this.replyEvidence;
+    if(filled[from] || !filled[to] || first.to===to || first.to===from || codes[to]) return null;
+    if(cost(to,codes[from])>this.ink*.95 || weights[to]<this.ink*.55) return null;
+    const next=this.position.clone();
+    if(!next.doMove(first.move)) return null;
+    const move=next.createMove(squares[from],squares[to]);
+    if(!move || !next.isValidMove(move) || next.isValidMove(move.withPromote())) return null;
+    // 周辺の弱い光は許容し、ほかの駒の出入りがあれば確定しない。
+    for(let i=0;i<81;i++) {
+      if(i===from || i===to || i===first.to || filled[i]===!!codes[i]) continue;
+      if(codes[i] || weights[i]>this.ink*.45 || Math.abs(i-to)!==1) return null;
+    }
+    return move;
   }
   replyConfirmed(first,filled,cost,codes) {
     if(first.from<0) return false;
@@ -181,7 +198,9 @@ export class Tracker {
     const codes=squares.map(s=>this.position.board.at(s)?.sfen || '');
     if(this.orientation==='auto') {
       const missing=initial.map((c,i)=>c&&!filled[i]?i:-1).filter(i=>i>=0);
+      if(!missing.length && !filled.some((v,i)=>v&&!initial[i])) this.guess=null;
       if(missing.length===1) this.guess=missing[0]<27?'gote':'sente';
+      if(!this.guess && missing.length>1) return this.skip('先後を判定できません。下側の手番を指定してやり直してください');
     }
     const flip=this.orientation==='gote' || (this.orientation==='auto' && this.guess==='gote');
     if(flip) {
@@ -206,11 +225,20 @@ export class Tracker {
     let inconsistent=0;
     for(let i=0;i<81;i++) if(codes[i] && filled[i] && cost(i,codes[i])>this.ink*.96) inconsistent++;
     if(inconsistent>6) return this.skip('盤面の位置、または駒の見た目が変わりました');
+    if(wrong>=2 && wrong<=3) {
+      const gone=[], arrived=[];
+      for(let i=0;i<81;i++) {
+        if(codes[i] && !filled[i]) gone.push(i);
+        if(!codes[i] && weights[i]>this.ink*.55) arrived.push(i);
+      }
+      if(gone.length===1 && arrived.length===1 && this.position.board.at(squares[gone[0]]).color!==this.position.color)
+        this.replyEvidence={from:gone[0],to:arrived[0],time};
+    } else if(!wrong) this.replyEvidence=null;
     for (const option of this.legal) {
       const {from,to,code}=option;
       if(!filled[to] || (from>=0 && filled[from])) continue;
       const remaining=wrong-(from>=0?1:0)-(codes[to]?0:1);
-      if(remaining>2) continue;
+      if(remaining>2 && !(from<0 && this.replyEvidence)) continue;
       const fit=cost(to,code);
       const gain=cost(to,codes[to])-fit + (from<0 ? .35*weights[to] : cost(from,codes[from])-weights[from]);
       if(gain<this.ink*.34 || fit>this.ink*1.12) continue;
@@ -220,7 +248,7 @@ export class Tracker {
     const first=candidates[0];
     if(!first) {
       this.pending=null;
-      if(wrong) this.skip('着手の確定を待っています。盤面と候補が一致しません');
+      if(wrong) { this.skipped++; this.status='着手の確定を待っています。盤面と候補が一致しません'; }
       else this.status=this.moves.length?'追跡中':'初手を待っています';
       return;
     }
@@ -231,10 +259,16 @@ export class Tracker {
     this.pending.count++;
     const clearMove=first.from>=0 && first.remaining===0 && first.fit<this.ink*.52 &&
       weights[first.from]<this.ink*.11 && margin>this.ink*.36 && inconsistent<=1;
-    if((this.pending.count<2 && !clearMove) || (first.remaining>0 && !this.replyConfirmed(first,filled,cost,codes))) return;
+    const paired=first.remaining>=2 && margin>this.ink*.2 && this.pairedDrop(first,filled,weights,cost,codes,time);
+    if(!paired && ((this.pending.count<2 && !clearMove) || (first.remaining>0 && !this.replyConfirmed(first,filled,cost,codes)))) return;
     const label=formatKIFMove(first.move);
     if (!this.position.doMove(first.move)) throw Error('合法手を適用できません');
-    this.moves.push({usi,label,time:this.pending.time,review:first.fit>this.ink*.50 || margin<this.ink*.22});
+    this.moves.push({usi,label,time:this.pending.time,review:first.remaining>0 || first.fit>this.ink*.50 || margin<this.ink*.22});
+    if(paired) {
+      if(!this.position.doMove(paired)) throw Error('応手を適用できません');
+      this.moves.push({usi:paired.usi,label:formatKIFMove(paired),time,review:true});
+    }
+    this.replyEvidence=null;
     this.orientation=flip?'gote':'sente';
     const templates=flip ? this.reverseTemplates : this.templates;
     if(!templates.has(first.code)) templates.set(first.code,[cells[first.to]]);

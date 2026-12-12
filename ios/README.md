@@ -1,4 +1,4 @@
-# 棋譜おこし · iPhone ライブ試作 0.2.0
+# 棋譜おこし · iPhone ライブ試作 0.2.1
 
 iOS 27の全画面共有で受信できた映像を端末内で読みます。固定された2D盤の平手初期配置から一局ずつが対象です。中継の実物盤、途中からの再生、指し直し、盤の切り替え、画面回転には対応していません。YouTube・ABEMAでの実機動作は未確認です。保護された映像は黒くなることがあります。映像を取得できない場合は共有を止めてください。
 
@@ -23,7 +23,7 @@ GitHubの[公開リポジトリ向け標準runner](https://docs.github.com/en/ac
 
 対象は **iOS 27以降の実機iPhone** です。AppleのサンプルではSimulator非対応とされているため、PC上の試験だけで画面取得成功とは判定しません。
 
-1. GitHubの **Actions → Build iPhone capture probe → 成功した実行 → Artifacts** から `KifuCaptureProbe-0.2.0-resign` をダウンロードします。GitHubへのログインが必要です。ZIPの中の `KifuCaptureProbe-0.2.0-resign.ipa` を取り出してください。
+1. GitHubの **Actions → Build iPhone capture probe → 成功した実行 → Artifacts** から `KifuCaptureProbe-0.2.1-resign` をダウンロードします。GitHubへのログインが必要です。ZIPの中の `KifuCaptureProbe-0.2.1-resign.ipa` を取り出してください。
 2. [AltStore Classicの公式Windows手順](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows)に沿ってAltServerを用意します。Windows 10以降、Appleが配布するiTunes・iCloud、USB接続が前提です。Microsoft Store版との違いを公式手順で確認してください。
 3. iPhoneをUSB接続して信頼し、AltServerからAltStore Classicを入れます。Appleアカウントは自分でAltServerに入力します。このリポジトリやGitHubには入力しません。iPhoneで開発元を信頼し、必要に応じてDeveloper Modeを有効にします。
 4. IPAをiPhoneの「ファイル」に移し、AltStore Classicの **My Apps → ＋** から選んでインストールします。AltServerが動くWindowsとの接続が必要です。

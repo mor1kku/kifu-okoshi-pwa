@@ -27,7 +27,7 @@ struct ProbeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("棋譜おこし / iPhone 試作 0.2.0")
+                    Text("棋譜おこし / iPhone 試作 0.2.1")
                         .font(.caption.weight(.semibold)).tracking(1)
                     Text("観る、その間に。")
                         .font(.system(.largeTitle, design: .serif, weight: .semibold))
