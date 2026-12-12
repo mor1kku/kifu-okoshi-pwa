@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - 'ios/**'
+      - 'scripts/build_live.mjs'
+      - 'tests/live.test.mjs'
+      - 'package-lock.json'
       - '.github/workflows/ios-probe.yml'
   workflow_dispatch:
 permissions:
@@ -18,6 +21,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npm run build:live
+      - run: node --test tests/live.test.mjs
+      - run: swift ios/check_engine.swift
       - name: Check toolchain
         run: |
           xcodebuild -version
@@ -45,15 +55,15 @@ jobs:
           codesign --display --entitlements :- ios-artifact/Payload/KifuCaptureProbe.app > ios-artifact/requested-entitlements.plist
           python3 ios/verify_bundle.py ios-artifact/Payload/KifuCaptureProbe.app ios-artifact/requested-entitlements.plist
           cd ios-artifact
-          zip -qry KifuCaptureProbe-0.1.0-resign.ipa Payload
-          shasum -a 256 KifuCaptureProbe-0.1.0-resign.ipa > SHA256SUMS.txt
+          zip -qry KifuCaptureProbe-0.2.0-resign.ipa Payload
+          shasum -a 256 KifuCaptureProbe-0.2.0-resign.ipa > SHA256SUMS.txt
           cp ../ios/README.md README.md
           cp ../ios/APPLE-SAMPLE-LICENSE.txt APPLE-SAMPLE-LICENSE.txt
           printf '%s\n' '${{ github.sha }}' > SOURCE-COMMIT.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: KifuCaptureProbe-0.1.0-resign
-          retention-days: 7
+          name: KifuCaptureProbe-0.2.0-resign
+          retention-days: 30
           if-no-files-found: error
           path: |
             ios-artifact/*.ipa

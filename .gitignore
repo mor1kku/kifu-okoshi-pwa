@@ -13,6 +13,7 @@ node_modules/
 test-results/
 dist/
 dist-pwa/
+ios/KifuCaptureProbe/LiveEngine.js
 outputs/
 tests/fixtures/
 棋譜.txt

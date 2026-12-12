@@ -14,6 +14,7 @@ assert info["UIBackgroundModes"] == ["screen-capture"]
 assert float(info["MinimumOSVersion"]) >= 27
 assert (appPath / info["CFBundleExecutable"]).stat().st_size > 0
 assert entitlements == {"com.apple.developer.screen-recording": True}
+assert "KifuLive" in (appPath / "LiveEngine.js").read_text(encoding="utf-8")
 assert not (appPath / "embedded.mobileprovision").exists()
 assert not any("UsageDescription" in key for key in info)
 print("Bundle and requested entitlement verified. Personal re-signing and a device test are still required.")

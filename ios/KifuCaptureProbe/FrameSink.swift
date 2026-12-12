@@ -16,12 +16,13 @@ struct ProbeReport: Codable {
     var frameWidth = 0
     var frameHeight = 0
     var pixelFormat: UInt32 = 0
+    var live: LiveState?
     var metrics = ProbeMetrics()
     var intervals: [IntervalSummary] = []
 
     var summary: String {
         if intervals.contains(where: \.continuousChangesObserved) {
-            return "別アプリ中の継続的な映像変化を観測しました。棋譜認識の速度・精度は次の段階で確認します。"
+            return "別アプリ中の継続的な映像変化を観測しました。棋譜は映像と照合してください。"
         }
         if intervals.isEmpty { return "別アプリへ移った区間がまだありません。" }
         return "別アプリ中の継続的な映像変化は未確認です。読取回数・映像変化・停止理由を確認してください。"
@@ -45,6 +46,10 @@ struct ProbeReport: Codable {
 
 final class FrameSink: NSObject, SCStreamOutput, @unchecked Sendable {
     let queue = DispatchQueue(label: "io.github.mor1kku.kifuprobe.frames", qos: .userInitiated)
+    static let timeLimit = 3600.0
+    private var reader: LiveReader?
+    private var background = false
+    private var failed = false
     private let lock = NSLock()
     private let startedUptime = ProcessInfo.processInfo.systemUptime
     private var report: ProbeReport
@@ -69,6 +74,7 @@ final class FrameSink: NSObject, SCStreamOutput, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         guard !finished else { return }
+        self.background = background
         report.metrics.setBackground(background, at: elapsed)
         saveLocked()
     }
@@ -122,7 +128,7 @@ final class FrameSink: NSObject, SCStreamOutput, @unchecked Sendable {
         lock.lock()
         guard !finished else { lock.unlock(); return }
         let time = elapsed
-        if time >= 120 {
+        if time >= Self.timeLimit {
             let request = !timeoutRequested
             timeoutRequested = true
             lock.unlock()
@@ -131,7 +137,21 @@ final class FrameSink: NSObject, SCStreamOutput, @unchecked Sendable {
         }
         let image = sampleBuffer.isValid ? CMSampleBufferGetImageBuffer(sampleBuffer) : nil
         report.metrics.recordCallback(valid: image != nil)
-        guard let image, time - lastSample >= 0.095 else { lock.unlock(); return }
+        guard let image else { lock.unlock(); return }
+        if background, !failed, var live = report.live {
+            do {
+                if reader == nil { reader = try LiveReader(side: live.orientation) }
+                let previousCount = live.moves.count
+                try reader?.read(image, sample: sampleBuffer, time: time, state: &live)
+                report.live = live
+                if previousCount != live.moves.count { saveLocked() }
+            } catch {
+                failed = true
+                report.live?.status = "認識停止：" + error.localizedDescription
+                saveLocked()
+            }
+        }
+        guard time - lastSample >= 0.095 else { lock.unlock(); return }
         lastSample = time
         let width = CVPixelBufferGetWidth(image)
         let height = CVPixelBufferGetHeight(image)
@@ -182,7 +202,7 @@ final class FrameSink: NSObject, SCStreamOutput, @unchecked Sendable {
             }
         }
         CVPixelBufferUnlockBaseAddress(image, .readOnly)
-        if !pixels.isEmpty {
+        if !pixels.isEmpty && report.metrics.observations.count < 2400 {
             report.metrics.recordSample(at: time, comparisonTime: previousTime,
                 changed: ImageComparison.changed(pixels, from: previousPixels), flat: ImageComparison.isFlat(pixels))
             previousPixels = pixels
