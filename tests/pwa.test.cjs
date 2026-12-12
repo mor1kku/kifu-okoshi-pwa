@@ -273,6 +273,21 @@ test('一括解析を手動停止したあと冷起動しても、完了局を�
   next.respond(false); await flush();
 });
 
+test('最初の途中保存前に閉じても、旧版で参照だけが残っても、一局目を再開できる', async () => {
+  const app = engineHarness(); await twoGames(app); await app.api.runGames('video'); await flush();
+  const id = app.memory.get('session:video').games[0].jobId;
+  assert.equal(app.memory.get('job:' + id).status, 'queued');
+  for (const legacy of [false, true]) {
+    const memory = structuredClone(app.memory);
+    if (legacy) memory.delete('job:' + id);
+    const next = engineHarness({ memory });
+    const restored = await next.api.getSession('video');
+    assert.equal(restored.games[0].status, legacy ? 'ready' : 'cancelled');
+    await next.api.runGames('video'); await flush();
+    assert.equal(next.api.active.settings.gameId, 'first');
+  }
+});
+
 test('結果保存に失敗した一括解析は次の局を開始しない', async () => {
   let fail = false;
   const app = engineHarness({ save: async key => { if (fail && key.startsWith('job:')) throw new Error('保存容量不足'); } });
@@ -300,6 +315,15 @@ test('未確定の先後では解析せず、手動指定した局の設定で�
   session.games[0].selected = false; session.games[1].settings.orientation = 'sente'; await app.api.saveSession(session);
   await app.api.runGames('video'); await flush();
   assert.equal(analyses(app)[0].payload.settings.orientation, 'sente'); app.respond(false); await flush();
+});
+
+test('最初の一局の探索はWorkerに早期終了を指定し保存済みのほかの対局を残す', async () => {
+  const app = engineHarness(), session = await twoGames(app);
+  const task = app.api.discoverGames('video',session.games[0].settings,true); await flush();
+  assert.equal(app.messages.at(-1).payload.firstOnly,true);
+  app.respondScan({games:[{...session.games[0].settings,detection:{}}],lastTime:1,firstOnly:true,cancelled:false});
+  const result = await task;
+  assert.equal(result.games.length,2); assert.equal(result.discovery.firstOnly,true);
 });
 
 test('再探索で未確定だった終了境界を補い、手修正と棋譜を保持する', async () => {

@@ -15,7 +15,7 @@
   <main>
     <div class="intro"><div><p class="eyebrow">映像に残った一局を、手元の棋譜に。</p><h1>動画を、<em>一手ずつ。</em></h1></div><p class="intro-note">盤面を合わせる。指し手を確かめる。<br>大切な一局を、KIFで持ち出せます。</p></div>
     <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
-    <div class="workspace">
+    <div class="workspace" id="workspace">
       <aside class="setup-panel">
         <section class="step"><div class="section-title"><span class="step-number">01</span><h2>動画を選ぶ</h2></div>
           <label class="upload-area" for="videoFile"><span class="upload-icon">＋</span><strong>対局動画を開く</strong><span>MP4 / MOV / WebM など</span><input id="videoFile" type="file" accept="video/*,.mkv" class="visually-hidden"></label>
@@ -23,30 +23,29 @@
           <select id="sampleSelect" hidden></select>
           <button id="sampleButton" class="text-button" hidden>選択した動画を開く <span>↗</span></button>
           <div id="videoInfo" class="file-info" hidden></div>
+          <label class="field-label" for="profile">盤と駒の見た目</label>
+          <select id="profile"><option value="kioh">棋桜 — 黄色の駒・青い盤</option><option value="wars">将棋ウォーズ — 木目の盤</option><option value="generic">ほかのアプリ — 初期配置で照合</option></select>
           <button id="savedResult" class="text-button" hidden>保存済みの解析を開く</button>
           <progress id="uploadProgress" max="100" value="0" hidden aria-label="動画のアップロード進捗"></progress>
         </section>
         <section id="gamesPanel" class="step games-panel" hidden aria-label="動画内の対局">
           <div class="section-title"><h2>動画内の対局</h2><span id="gameCount" class="count-badge">0 局</span></div>
-          <button id="findGames" class="secondary" disabled>対局を自動で探す</button>
-          <p class="field-help">初期配置と初手から各局を探します。先後が不明な局は選んで指定してください。初期配置が映らない局は自動で復元できません。</p>
+          <button id="findFirst" class="secondary" disabled>最初の一局を探す</button>
+          <button id="findGames" class="text-button" disabled>連続対局をすべて探す</button>
+          <p class="field-help">一局だけなら、初手が見つかったところで探索を終えます。連続対局は全編を調べ、局ごとに区切ります。</p>
           <div id="gameList" class="game-list" aria-label="対局一覧"></div>
           <div class="button-row"><button id="addGame" class="text-button" disabled>＋ 表示位置に対局を追加</button><button id="removeGame" class="text-button" disabled>選択中の局を削除</button></div>
           <button id="analyzeGames" class="primary" disabled>選んだ局をまとめて解析</button>
           <p id="queueMessage" class="field-help" aria-live="polite"></p>
         </section>
-        <section class="step"><div class="section-title"><span class="step-number">02</span><h2 id="setupTitle">盤面を合わせる</h2></div>
-          <label class="field-label" for="profile">盤と駒の見た目</label>
-          <select id="profile"><option value="kioh">棋桜 — 黄色の駒・青い盤</option><option value="wars">将棋ウォーズ — 木目の盤</option><option value="generic">ほかのアプリ — 初期配置で照合</option></select>
-          <p class="field-help">ほかの見た目は試験対応です。盤面が固定された画面録画を使用してください。</p>
+        <section class="step" id="setupOptions"><div class="section-title"><span class="step-number">02</span><h2 id="setupTitle">盤面を合わせる</h2></div>
           <label class="field-label" for="orientation">画面の下側</label><select id="orientation"><option value="sente">先手</option><option value="gote">後手（180°反転）</option><option value="">未確定 — 選択してください</option></select>
-          <label class="field-label" for="startTime">初期配置が見える時刻（秒）</label><input id="startTime" type="number" min="0" value="0" step="0.05">
+          <label class="field-label" for="startTime">初期配置が見える時刻（秒）</label><input id="startTime" type="number" min="0" value="0" step="0.001">
           <p class="field-help">平手の初期配置で、開始演出が消えた直後。1手目が動く前を選んでください。</p>
-          <button id="useFrame" class="secondary compact" disabled>表示中のフレームを開始位置に</button><p class="field-help">駒がまだ一枚も動いていない初期配置を選んでください。画面の下側が先手とは限りません。</p>
-          <button id="autoBoard" class="secondary compact" hidden disabled>表示中の盤面の枠を自動補正</button>
+
           <details><summary>読み取り・盤面の詳細設定</summary>
-            <label class="field-label" for="endTime">終了時刻（秒・空欄で最後まで）</label><input id="endTime" type="number" min="0" step="0.1" placeholder="動画の最後まで">
-            <label class="field-label" for="sampleFps">読み取り密度</label><select id="sampleFps"><option value="6">6 fps — 軽量</option><option value="12" selected>12 fps — 標準</option><option value="30">30 fps — 細かく確認</option><option value="60">60 fps — 全フレーム優先</option></select><p class="field-help">将棋ウォーズは、どの設定でも盤面が変わる区間を自動で細かく読み取ります。</p>
+            <label class="field-label" for="endTime">終了時刻（秒・空欄で最後まで）</label><input id="endTime" type="number" min="0" step="0.001" placeholder="動画の最後まで">
+            <label class="field-label" for="sampleFps">読み取り密度</label><select id="sampleFps"><option value="6">6 fps — 軽量</option><option value="12" selected>12 fps — 標準</option><option value="30">30 fps — 細かく確認</option><option value="60">60 fps — 全フレーム優先</option></select><p class="field-help">将棋ウォーズと「ほかのアプリ」は、動きのある区間を自動で細かく読み取ります。</p>
             <p class="field-help">再生速度ではなく映像内の変化を追います。局面が欠けた動画は復元できないことがあります。</p>
             <div class="box-fields"><label>X<input id="boxX" type="number" min="0" max="1" step="0.001"></label><label>Y<input id="boxY" type="number" min="0" max="1" step="0.001"></label><label>幅<input id="boxWidth" type="number" min="0.05" max="1" step="0.001"></label><label>高さ<input id="boxHeight" type="number" min="0.05" max="1" step="0.001"></label></div>
             <p class="field-help">画像全体を1とした比率。緑の9×9の線を盤のマス目に重ねてください。数字・外枠・駒台は含めません。プレビュー上でもドラッグできます。</p>
@@ -62,24 +61,51 @@
         <div class="panel-heading"><h2>盤面プレビュー</h2><span id="frameLabel" class="mono">— / —</span></div>
         <div class="preview-stage" id="previewStage">
           <div id="emptyPreview" class="empty-preview"><div class="empty-board" aria-hidden="true"><span>歩</span></div><h3>まずは、一局を選んでください。</h3><p>動画を読み込むと、ここに盤面が表示されます。</p></div>
-          <canvas id="previewCanvas" hidden aria-label="盤面の左上から右下へドラッグして範囲を指定" tabindex="0"></canvas>
+          <canvas id="previewCanvas" hidden aria-label="枠の中をドラッグして移動、四隅で大きさを調整" tabindex="0"></canvas>
           <video id="player" controls playsinline hidden></video>
           <div class="preview-badge" id="previewBadge" hidden><span></span>緑の枠内が読み取り範囲</div>
         </div>
         <div class="frame-controls"><input id="timeline" type="range" min="0" max="1" value="0" step="0.05" disabled aria-label="プレビュー時刻"><div class="frame-toolbar"><div class="button-row"><button id="prevFrame" class="icon-button" aria-label="0.1秒戻る" disabled>−0.1秒</button><button id="nextFrame" class="icon-button" aria-label="0.1秒進む" disabled>＋0.1秒</button></div><input id="previewTime" type="number" min="0" step="0.05" value="0" aria-label="表示時刻（秒）" disabled><button id="togglePlayer" class="text-button" disabled>動画を再生 ▷</button></div></div>
-        <p class="canvas-tip">盤の<strong>9×9マスの左上から右下</strong>までドラッグ。数字・外枠・駒台は含めません。</p>
+        <div class="preview-actions">
+          <button id="useFrame" class="secondary compact" disabled>ここを開始に</button>
+          <button id="useEnd" class="secondary compact" disabled>ここを終了に</button>
+          <button id="autoBoard" class="secondary compact" hidden disabled>盤枠を自動補正</button>
+        </div>
+        <p class="canvas-tip" id="rangeText"></p>
+        <p class="canvas-tip">枠の内側をドラッグして移動。四隅で大きさを調整できます。数字や駒台を除き、9×9マスに合わせてください。</p>
         <div id="progressArea" class="analysis-progress" hidden><div><strong id="progressMessage">解析を準備しています</strong><button id="cancelButton" class="text-button">停止</button></div><progress id="analysisProgress" max="1" value="0"></progress><p id="progressDetail" class="mono"></p></div>
       </section>
       <section class="result-panel"><div class="section-title result-title"><span class="step-number">03</span><h2>指し手を確かめる</h2><span id="moveCount" class="count-badge">0 手</span></div>
         <div id="emptyResult" class="empty-result"><span class="record-symbol">棋</span><h3>ここに棋譜が並びます。</h3><p>解析後は一手を選んで映像と照合。<br>あいまいな箇所を確認して保存します。</p></div>
         <div id="resultBody" hidden>
           <div id="resultSummary" class="result-summary"></div>
-          <div id="boardView" class="board-view" aria-label="選択した手の局面"></div>
-          <p id="handsView" class="hands-view"></p>
+          <section class="review-pane" aria-label="局面の確認">
+            <div class="review-heading"><strong id="activeMove" aria-live="polite"></strong><button id="toggleEvidence" class="text-button" hidden>元の映像</button></div>
+            <div id="boardView" class="board-view" aria-label="選択した手の局面"></div>
+            <canvas id="evidence" class="evidence" width="396" height="438" hidden aria-label="選択した手の動画の盤面（先手が下）"></canvas>
+            <p id="handsView" class="hands-view"></p>
+            <div class="review-actions">
+              <button class="secondary compact" id="previousMove">‹ 前の手</button>
+              <button class="secondary compact" id="nextMove">次の手 ›</button>
+              <button class="secondary compact" id="nextReview">要確認へ</button>
+            </div>
+            <button class="text-button" id="editSelected">この手を修正</button>
+          </section>
           <div id="moveList" class="move-list" aria-label="認識した指し手"></div>
           <div id="warnings" class="warnings"></div>
           <div class="export-row"><a id="downloadKif" class="primary" href="#" download="record.kif">KIFを保存 ↓</a><button id="downloadJson" class="secondary" title="時刻・設定を含むJSON">JSON</button></div>
-          <details class="edit-details"><summary>指し手を修正する</summary><p class="field-help">USI形式で1行に1手（例：7g7f、B*5e、2b8h+）。保存時に全手の合法性を確認します。</p><label class="field-label" for="editMoves">指し手（USI）</label><textarea id="editMoves" rows="7" spellcheck="false"></textarea><label class="field-label" for="termination">映像で確認した終局理由</label><select id="termination"><option value="">未確認</option><option>投了</option><option>中断</option><option>千日手</option><option>持将棋</option><option>詰み</option><option>切れ負け</option><option>反則勝ち</option><option>反則負け</option><option>入玉勝ち</option></select><button id="saveEdits" class="secondary">修正を保存</button></details>
+          <details class="edit-details"><summary>指し手を修正する</summary>
+            <div class="choice-editor">
+              <label class="field-label" for="editStep">修正する手数</label>
+              <div class="button-row"><input id="editStep" type="number" min="1" step="1" value="1"><button class="secondary compact" id="loadChoices">合法手を表示</button></div>
+              <div id="choicesPanel" hidden>
+                <label for="legalChoices" class="field-label" id="choiceLabel">指し手の候補</label>
+                <select id="legalChoices"></select>
+                <div class="button-row"><button id="replaceStep" class="secondary compact">置き換え</button><button id="insertStep" class="secondary compact">挿入</button><button id="removeStep" class="text-button">削除</button></div>
+              </div>
+              <p id="editHint" class="field-help" role="status"></p>
+            </div>
+            <p class="field-help">USI形式で1行に1手（例：7g7f、B*5e、2b8h+）。保存時に全手の合法性を確認します。</p><label class="field-label" for="editMoves">指し手（USI）</label><textarea id="editMoves" rows="7" spellcheck="false"></textarea><label class="field-label" for="termination">映像で確認した終局理由</label><select id="termination"><option value="">未確認</option><option>投了</option><option>中断</option><option>千日手</option><option>持将棋</option><option>詰み</option><option>切れ負け</option><option>反則勝ち</option><option>反則負け</option><option>入玉勝ち</option></select><button id="saveEdits" class="secondary">修正を保存</button><button id="discardEdits" class="text-button">未保存の入力を戻す</button></details>
           <details class="compare-details"><summary>正解の棋譜と答え合わせ</summary><p class="field-help">KIF / TXT（UTF-8・Shift-JIS）。正解棋譜は比較だけに使い、動画の認識には使いません。</p><label class="secondary file-button">棋譜を選択<input id="referenceFile" type="file" accept=".kif,.kifu,.txt" class="visually-hidden"></label><div id="comparison" aria-live="polite"></div></details>
         </div>
       </section>

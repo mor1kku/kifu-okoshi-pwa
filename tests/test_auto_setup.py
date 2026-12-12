@@ -50,6 +50,19 @@ def testTwoGamesWithDifferentPositionsAndSides(nextOffset):
     assert games[0]['board'] != games[1]['board']
 
 
+@pytest.mark.parametrize('reverse', [False, True])
+def testTwoFramesConfirmFirstMoveWithoutCuttingAtStaticReplay(reverse):
+    scanner = GameScanner({'profile': 'wars'})
+    board = shogi.Board()
+    scanner.feed(scene(board, reverse), 0)
+    board.push_usi('7g7f')
+    for time in [.1, .12]:
+        scanner.feed(scene(board, reverse), time)
+    assert [game['orientation'] for game in scanner.games] == ['gote' if reverse else 'sente']
+    scanner.feed(scene(shogi.Board(), reverse), .5)
+    assert scanner.games[0]['endTime'] is None
+
+
 def testStaticInitialPositionDoesNotCreateAGame():
     scanner = GameScanner({'profile': 'wars'})
     for time in range(4):

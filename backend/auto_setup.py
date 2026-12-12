@@ -96,11 +96,15 @@ def fitAxis(profile, start, length, narrow=False):
     extent, minScale, maxScale = (.04, .94, 1.06) if narrow else (.16, .78, 1.18)
     starts = np.arange(max(0, round(start - length * extent)), min(len(profile) - 20, round(start + length * extent)) + 1)
     lengths = np.arange(max(45, round(length * minScale)), min(len(profile) - 1, round(length * maxScale)) + 1)
+    if not starts.size or not lengths.size:
+        raise ValueError('補正する盤面が小さすぎます。')
     positions = np.rint(starts[:, None, None] + lengths[None, :, None] * np.arange(10)[None, None, :] / 9).astype(int)
     valid = positions[:, :, -1] < len(profile)
     samples = smooth[np.clip(positions, 0, len(profile) - 1)]
     # 下位の線も強い候補を優先し、数本だけのUI境界では決めない。
     score = np.mean(samples, axis=2) * .4 + np.quantile(samples, .25, axis=2) * .6
+    if not valid.any():
+        raise ValueError('補正した盤面が画面外に出ます。')
     score[~valid] = -1
     best = np.unravel_index(np.argmax(score), score.shape)
     return int(starts[best[0]]), int(lengths[best[1]]), float(score[best]), samples[best].tolist()
@@ -179,9 +183,12 @@ def autoBoard(frame, profile, hint=None):
         refined = []
         for box in boxes[:2]:
             if min(box['width'] * frame.shape[1], box['height'] * frame.shape[0]) >= 60:
-                refined.append(refine(frame, box)[0])
-                # 全体検出に成功した枠を1マス隣へずらさず、線の位置だけ合わせる。
-                refined.append(refine(frame, box, narrow=True)[0])
+                for narrow in (False, True):
+                    try:
+                        refined.append(refine(frame, box, narrow=narrow)[0])
+                    except ValueError:
+                        # 縮小後に小さくなりすぎた候補は元の枠で評価する。
+                        continue
         boxes = boxes[:5] + refined
     accepted = []
     for box in boxes:
@@ -220,8 +227,6 @@ class GameScanner:
         self.lastProbe = None
 
     def begin(self, frame, box, time, core, quality):
-        if self.games and self.games[-1]['endTime'] is None:
-            self.games[-1]['endTime'] = time
         self.box = box
         self.pending = {'startTime': time, 'boundaryTime': time, 'endTime': None, 'board': dict(box),
                         'profile': self.profile, 'orientation': None, 'sampleFps': 12,
@@ -303,7 +308,8 @@ class GameScanner:
                 self.sourceCount = 1
                 self.orientation = None
                 self.confirmCore = None
-            if self.sourceCount >= 2 and self.orientation is None:
+            # 2フレームしか映らない初手でも、最初の1枚から合法手の照合を始める。
+            if self.orientation is None:
                 self.orientation = 'sente' if initialCodes[self.missingSource] <= 14 else 'gote'
                 settings = {**self.baseCore.settings, 'orientation': self.orientation}
                 self.confirmCore = FrameRecognizer(settings, self.initialFrame)
@@ -312,7 +318,7 @@ class GameScanner:
                 self.confirmCore.feed(frame, time)
             except ValueError:
                 self.confirmCore = None
-            if self.confirmCore and self.confirmCore.moveCount():
+            if self.sourceCount >= 2 and self.confirmCore and self.confirmCore.moveCount():
                 first = self.confirmCore.tracker.moves[0]
                 source = shogi.Move.from_usi(first['usi']).from_square
                 expected = self.missingSource if self.orientation == 'sente' else 80 - self.missingSource

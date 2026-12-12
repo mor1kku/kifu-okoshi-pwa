@@ -15,6 +15,22 @@ def decodeRecord(data: bytes) -> str:
     raise ValueError('棋譜の文字コードを読めません。UTF-8 または Shift-JIS で保存してください。')
 
 
+def legalChoices(moves: list[str]) -> list[dict]:
+    if len(moves) >= 1000:
+        raise ValueError('指し手は1000手までです。')
+    board = shogi.Board()
+    for index, usi in enumerate(moves):
+        try:
+            move = shogi.Move.from_usi(usi)
+        except (ValueError, KeyError, IndexError, TypeError):
+            move = None
+        if not move or not board.is_legal(move):
+            raise ValueError(f'{index + 1}手目の入力を確認してください。')
+        board.push(move)
+    return sorted([{'usi': move.usi(), 'label': shogi.KIF.Exporter.kif_move_from(move.usi(), board)}
+                   for move in board.legal_moves], key=lambda candidate: candidate['label'])
+
+
 def replayMoves(moves: list[str]) -> list[dict]:
     board = shogi.Board()
     rows = []

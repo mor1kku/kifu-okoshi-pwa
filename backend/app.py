@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
-from backend.records import compareMoves, decodeRecord, exportRecord, parseRecord, replayMoves
+from backend.records import compareMoves, decodeRecord, exportRecord, legalChoices, parseRecord, replayMoves
 
 rootDir = Path(__file__).resolve().parents[1]
 dataDir = Path(os.getenv('KIFU_DATA_DIR', str(rootDir / '.local' / 'data'))).resolve()
@@ -333,6 +333,15 @@ def cancelJob(jobId: str):
         raise HTTPException(404, '解析が見つかりません。')
     jobs[jobId]['cancel'].set()
     return {'status': 'cancelling'}
+
+
+@app.post('/api/jobs/{jobId}/choices')
+def nextChoices(jobId: str, update: RecordUpdate):
+    getJob(safeId(jobId))
+    try:
+        return legalChoices(update.moves)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @app.put('/api/jobs/{jobId}/record')

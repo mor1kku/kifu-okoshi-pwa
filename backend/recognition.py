@@ -413,7 +413,7 @@ class FrameRecognizer:
         warnings.append('投了・時間切れなどの終局理由は自動判定していません。')
         return {'moves': moves, 'warnings': warnings, 'analyzedFrames': self.analyzedFrames,
                 'elapsedSeconds': round(elapsedSeconds, 2), 'lastTime': round(self.lastTime, 6),
-                'cancelled': cancelled, 'recognitionIncomplete': incomplete, 'engineVersion': '1.3.0', 'source': 'video-only'}
+                'cancelled': cancelled, 'recognitionIncomplete': incomplete, 'engineVersion': '1.4.0', 'source': 'video-only'}
 
     def moveCount(self):
         provisional = self.tracker.provisionalDrop
@@ -495,7 +495,8 @@ def analyzeVideo(path, settings, onProgress=None, isCancelled=None):
             raise ValueError('開始フレームを読み取れません。')
         recognizer = FrameRecognizer(settings, frame)
         tracker = recognizer.tracker
-        sampler = MotionSampler(settings, fps) if settings['profile'] == 'wars' else None
+        # 棋桜は発光中の打ち駒を誤確定しやすいので、指定された周期で読む。
+        sampler = None if settings['profile'] == 'kioh' else MotionSampler(settings, fps)
         sampleInterval = 1 / min(settings['sampleFps'], fps)
         nextSample = startTime + sampleInterval
         lastProgress = monotonic()
@@ -516,7 +517,7 @@ def analyzeVideo(path, settings, onProgress=None, isCancelled=None):
             ok, frame = capture.retrieve()
             if not ok:
                 raise ValueError(f'{timestamp:.1f}秒の画像を取り出せません。')
-            if sampler is not None and not sampler.shouldRead(frame, timestamp):
+            if sampler and not sampler.shouldRead(frame, timestamp):
                 continue
             recognizer.feed(frame, timestamp)
             analyzedFrames += 1

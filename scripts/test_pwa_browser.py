@@ -162,6 +162,25 @@ with sync_playwright() as p:
             page.locator('#downloadKif').click()
         kifPath = outputDir / (Path(args.video).stem + '-recognized.kif'); download.value.save_as(kifPath)
         assert parseRecord(decodeRecord(kifPath.read_bytes()))['moves'] == predicted
+        if len(predicted) > 1:
+            page.locator('#previousMove').click()
+            assert page.locator('#activeMove').inner_text().startswith(f'{len(predicted)-1}手目')
+            assert page.locator('.target-square').count() == 1
+            page.locator('#toggleEvidence').click()
+            assert page.locator('#evidence').is_visible()
+            page.locator('#toggleEvidence').click()
+            page.locator('#nextMove').click()
+            page.locator('#editSelected').click()
+            page.locator('#choicesPanel').wait_for(state='visible', timeout=30000)
+            assert page.locator('#legalChoices').input_value() == predicted[-1]
+            page.locator('#removeStep').click()
+            assert page.locator('#editMoves').input_value().split() == predicted[:-1]
+            page.locator('#savedResult').click()
+            assert '未保存' in page.locator('#notice').inner_text()
+            page.locator('#discardEdits').click()
+            assert page.locator('#editMoves').input_value().split() == predicted
+            page.locator('.edit-details summary').click()
+            assert not errors, errors
         if args.offline:
             # オフラインのまま合法性検証・比較・結果復元まで使えることを確かめる。
             page.locator('.edit-details summary').click()

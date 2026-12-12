@@ -53,6 +53,16 @@ def testVariableSpeedAndOrientation(tmp_path, holdFrames, orientation, profile):
         assert all(move['review'] for move in result['moves'])
 
 
+@pytest.mark.parametrize('rotated', [False, True])
+def testGenericReadsMovesFasterThanSamplingInterval(tmp_path, rotated):
+    path = tmp_path / 'fast.mp4'
+    expected = makeVideo(path, 2, rotated, fps=60)
+    result = analyzeVideo(path, {'startTime': 0, 'sampleFps': 12, 'profile': 'generic',
+                                'orientation': 'gote' if rotated else 'sente',
+                                'board': {'x': 0, 'y': 0, 'width': 1, 'height': 1}})
+    assert [row['usi'] for row in result['moves']] == expected
+
+
 def testCancellationKeepsPartialResult(tmp_path):
     path = tmp_path / 'game.mp4'
     makeVideo(path, 10)

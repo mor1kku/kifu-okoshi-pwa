@@ -149,7 +149,12 @@ export async function getSession(videoId) {
   if (!sessions.has(videoId)) {
     const session = await stored(`session:${videoId}`) ?? { version: 1, videoId, games: [], queue: { status: 'idle', gameIds: [] } };
     if (session.queue.status === 'running') session.queue.status = 'paused';
-    for (const game of session.games) if (game.status === 'running') game.status = 'cancelled';
+    for (const game of session.games) {
+      if (game.status !== 'running') continue;
+      // 旧版で最初の途中保存前に閉じると、局にIDだけが残っていた。
+      if (game.jobId && await stored(`job:${game.jobId}`)) game.status = 'cancelled';
+      else { game.jobId = null; game.status = 'ready'; game.moveCount = null; }
+    }
     sessions.set(videoId, session);
   }
   return structuredClone(sessions.get(videoId));
@@ -181,12 +186,12 @@ export async function detectBoard(videoId, time, settings) {
   if (!canUpdate()) throw new Error('解析が終わってから操作してください。');
   return rpc('detectBoard', { file: files.get(videoId), video: videos.get(videoId), time, settings });
 }
-export async function discoverGames(videoId, settings) {
+export async function discoverGames(videoId, settings, firstOnly = false) {
   if (!canUpdate()) throw new Error('解析が終わってから操作してください。');
   discovery = { cancelRequested: false };
   try {
     await keepAwake();
-    const result = await rpc('findGames', { file: files.get(videoId), video: videos.get(videoId), settings, cancelRequested: discovery.cancelRequested });
+    const result = await rpc('findGames', { file: files.get(videoId), video: videos.get(videoId), settings, firstOnly, cancelRequested: discovery.cancelRequested });
     const session = await getSession(videoId);
     // 再探索しても、手修正済みの局と棋譜を上書きしない。
     for (const found of result.games) {
@@ -206,7 +211,7 @@ export async function discoverGames(videoId, settings) {
         selected: true, jobId: null, status: found.orientation ? 'ready' : 'needsReview' });
     }
     session.games.sort((a, b) => a.settings.startTime - b.settings.startTime);
-    session.discovery = { cancelled: result.cancelled, lastTime: result.lastTime };
+    session.discovery = { cancelled: result.cancelled, lastTime: result.lastTime, firstOnly: Boolean(result.firstOnly) };
     return await persistSession(session);
   } finally {
     discovery = false; const lock = wakeLock; wakeLock = null;
@@ -229,6 +234,8 @@ async function createJob(settings) {
   if (!files.has(settings.videoId)) throw new Error('動画を選択してください。');
   validateGame({ settings }, video, true);
   const job = { id: crypto.randomUUID(), status: 'queued', videoId: video.id, video, settings: structuredClone(settings), progress: 0, message: '端末内で解析を準備しています' };
+  // 局から参照する前に保存する。直前の解析結果へのリンクは初回の途中保存まで残す。
+  await stored(`job:${job.id}`, job);
   jobs.set(job.id, job);
   const session = sessions.get(video.id), game = session?.games.find(item => item.id === settings.gameId);
   if (game) { game.jobId = job.id; game.status = 'running'; await persistSession(session); }
@@ -353,6 +360,7 @@ export async function request(path, options = {}) {
     resumeIntent = null;
     activeJob = job; runJob(job, true); return job;
   }
+  if (action === 'choices') return rpc('choices', JSON.parse(options.body));
   if (action === 'record') {
     if (activeJob) throw new Error('解析が終わってから修正してください。');
     const edit = JSON.parse(options.body);

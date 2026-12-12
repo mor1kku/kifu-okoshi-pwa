@@ -13,6 +13,14 @@ def settings():
             'orientation': 'sente', 'board': {'x': 0, 'y': 0, 'width': 1, 'height': 1}}
 
 
+def testLegalChoicesForManualCorrection():
+    choices = json.loads(bridgeCall('choices', json.dumps({'moves': ['7g7f']})))
+    assert {'usi': '3c3d', 'label': '３四歩(33)'} in choices
+    assert '2g2f' not in [item['usi'] for item in choices]
+    with pytest.raises(ValueError, match='1手目'):
+        bridgeCall('choices', json.dumps({'moves': ['7g7e']}))
+
+
 def testResumePreservesPendingAndEveryMove():
     board = shogi.Board()
     baseline = FrameRecognizer(settings(), renderBoard(board))

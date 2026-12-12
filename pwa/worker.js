@@ -111,7 +111,7 @@ async function analyze(data) {
     if (![6, 12, 30, 60].includes(settings.sampleFps)) throw new Error('読み取り密度が正しくありません。');
     const interval = 1 / Math.min(settings.sampleFps, video.fps);
     const sink = new CanvasSink(opened.track, { poolSize: 1, alpha: false });
-    const sampler = settings.profile === 'wars' ? new MotionSampler() : null;
+    const sampler = settings.profile === 'kioh' ? null : new MotionSampler();
     nextSample = settings.startTime + interval;
     let lastTime = settings.startTime, lastSaved = 0, lastProgress = 0;
     if (data.checkpoint) {
@@ -133,7 +133,8 @@ async function analyze(data) {
       if (stopRequested) break;
       const time = wrapped.timestamp;
       recordDecoded(time);
-      if (time <= lastTime || !(sampler ? sampler.shouldRead(wrapped, settings.board, time + .0001 >= nextSample) : time + .0001 >= nextSample)) continue;
+      const due = time + .0001 >= nextSample;
+      if (time <= lastTime || !(sampler ? sampler.shouldRead(wrapped, settings.board, due) : due)) continue;
       const frame = cropFrame(wrapped, settings.board);
       const info = call('frame', { time, width: frame.width, height: frame.height }, frame.pixels);
       lastTime = time; nextSample = time + interval - .5 / video.fps;
@@ -184,6 +185,7 @@ async function findGames(data, singleFrame = false) {
       if (sceneChanged || boardChanged) {
         result = call('scanFrame', { time: wrapped.timestamp, width, height }, pixels(wrapped));
         lastRead = wrapped.timestamp;
+        if (data.firstOnly && result.games.length) return { ...result, cancelled: false, firstOnly: true };
       }
       if (performance.now() - lastProgress > 400) {
         emit({ type: 'scanProgress', ...result, progress: wrapped.timestamp / data.video.duration });

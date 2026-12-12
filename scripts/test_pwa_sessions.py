@@ -98,7 +98,13 @@ with sync_playwright() as p:
         assert page.locator('#moveCount').inner_text() == '5 手'
         page.locator('#gameList button').nth(0).click()
         page.wait_for_function("document.getElementById('moveCount').textContent === '6 手'")
-        page.reload(); page.locator('#videoFile').set_input_files(str(video)); waitReady()
+        page.reload(); page.wait_for_load_state('networkidle')
+        page.locator('#gameList button').nth(0).click()
+        page.wait_for_function("document.getElementById('moveCount').textContent === '6 手'")
+        page.locator('#gameList button').nth(1).click()
+        page.wait_for_function("document.getElementById('moveCount').textContent === '5 手'")
+        assert page.locator('#analyzeButton').is_disabled()
+        page.locator('#videoFile').set_input_files(str(video)); waitReady()
         assert page.locator('#gameList button').count() == 2
         page.locator('#gameList button').nth(1).click()
         page.wait_for_function("document.getElementById('moveCount').textContent === '5 手'")

@@ -40,12 +40,14 @@ function readLocal(key) { try { return localStorage.getItem(localEngine ? localE
 
 function setBusy(value) {
   state.busy = value;
-  for (const id of ['analyzeButton', 'videoFile', 'sampleButton', 'sampleSelect', 'savedResult', 'saveEdits', 'editMoves', 'termination', 'referenceFile', 'profile', 'orientation', 'startTime', 'endTime', 'sampleFps', 'useFrame', 'loadProfile', 'boxX', 'boxY', 'boxWidth', 'boxHeight']) {
-    $(id).disabled = value || ((!state.video || state.video.needsFile) && ['analyzeButton', 'useFrame'].includes(id));
+  for (const id of ['analyzeButton', 'videoFile', 'sampleButton', 'sampleSelect', 'savedResult', 'saveEdits', 'editSelected', 'loadChoices', 'editStep', 'legalChoices', 'replaceStep', 'insertStep', 'removeStep', 'discardEdits', 'editMoves', 'termination', 'referenceFile', 'profile', 'orientation', 'startTime', 'endTime', 'sampleFps', 'useFrame', 'useEnd', 'loadProfile', 'boxX', 'boxY', 'boxWidth', 'boxHeight']) {
+    const needsVideo = ['analyzeButton', 'useFrame', 'useEnd'].includes(id);
+    const setup = ['profile', 'orientation', 'startTime', 'endTime', 'sampleFps', 'boxX', 'boxY', 'boxWidth', 'boxHeight', 'loadProfile'].includes(id);
+    $(id).disabled = Boolean(value || (needsVideo && !state.video) || ((setup || needsVideo) && state.video?.needsFile));
   }
   if (localEngine) { $('resumeButton').disabled = value || !state.video || state.video.needsFile; $('updateButton').disabled = value; }
   if (localEngine?.getSession) {
-    for (const id of ['findGames', 'addGame', 'autoBoard', 'saveGame', 'analyzeGames', 'removeGame']) $(id).disabled = value || !state.video || state.video.needsFile;
+    for (const id of ['findFirst', 'findGames', 'addGame', 'autoBoard', 'saveGame', 'analyzeGames', 'removeGame']) $(id).disabled = value || !state.video || state.video.needsFile;
     $('removeGame').disabled ||= !state.gameId;
     $('saveGame').hidden = !state.gameId;
     renderGames();
@@ -63,8 +65,12 @@ function validateBox(box) {
 function restoreSettings(settings) {
   state.box = { ...settings.board }; $('profile').value = settings.profile;
   $('orientation').value = settings.orientation ?? ''; $('sampleFps').value = settings.sampleFps;
-  $('startTime').value = settings.startTime ?? 0; $('endTime').value = settings.endTime ?? '';
-  syncBoxInputs(); drawFrame();
+  for (const [id, time] of [['startTime',settings.startTime ?? 0],['endTime',settings.endTime]]) {
+    const display = time == null ? '' : Number(time.toFixed(3));
+    $(id).value = display;
+    state[id] = { time, display };
+  }
+  syncBoxInputs(); drawFrame(); updateRange();
 }
 
 function drawFrame() {
@@ -78,6 +84,11 @@ function drawFrame() {
   context.fillRect(0, 0, canvas.width, top); context.fillRect(0, top + high, canvas.width, canvas.height - top - high);
   context.fillRect(0, top, left, high); context.fillRect(left + wide, top, canvas.width - left - wide, high);
   context.strokeStyle = '#83e3aa'; context.lineWidth = Math.max(2, canvas.width / 200); context.strokeRect(left, top, wide, high);
+  const radius = Math.max(5, canvas.width / 65);
+  for (const x of [left, left+wide]) for (const y of [top,top+high]) {
+    context.beginPath(); context.arc(x, y, radius, 0, Math.PI*2);
+    context.fillStyle = '#fffef9'; context.fill(); context.strokeStyle = '#267450'; context.stroke();
+  }
   context.strokeStyle = '#83e3aa88'; context.lineWidth = .8;
   for (let n = 1; n < 9; n++) { context.beginPath(); context.moveTo(left + wide * n / 9, top); context.lineTo(left + wide * n / 9, top + high); context.stroke(); context.beginPath(); context.moveTo(left, top + high * n / 9); context.lineTo(left + wide, top + high * n / 9); context.stroke(); }
 }
@@ -104,13 +115,14 @@ async function setVideo(video, useSample = false) {
   const version = ++state.videoVersion;
   ++state.frameRequest; clearTimeout(frameTimer); setBusy(true);
   state.video = video; state.result = null; state.job = null; state.savedJob = null; state.image = null;
+  $('workspace').classList.toggle('has-video', !video.needsFile);
   state.session = null; state.gameId = null;
   if (Array.from($('sampleSelect').options ?? []).some(option => option.value === video.id)) $('sampleSelect').value = video.id;
   $('previewCanvas').getContext('2d').clearRect(0, 0, $('previewCanvas').width, $('previewCanvas').height);
   clearTimeout(pollTimer); $('resultBody').hidden = true; $('emptyResult').hidden = false; $('moveCount').textContent = '0 手';
   $('videoInfo').replaceChildren();
   const name = document.createElement('strong'); name.textContent = video.name;
-  $('videoInfo').append(name, `${formatTime(video.duration)} · ${video.width} × ${video.height} · ${video.fps} fps`, document.createElement('br'), `${(video.size / 1024 / 1024).toFixed(1)} MB`);
+  $('videoInfo').append(name, `${formatTime(video.duration)} · ${video.width} × ${video.height} · ${Number(Number(video.fps).toFixed(2))} fps`, document.createElement('br'), `${(video.size / 1024 / 1024).toFixed(1)} MB`);
   $('videoInfo').hidden = false; $('emptyPreview').hidden = true; $('previewCanvas').hidden = false; $('previewBadge').hidden = false; $('player').hidden = true;
   $('player').src = localEngine ? localEngine.mediaURL(video.id) : `/api/videos/${video.id}/media`; state.player = false; $('togglePlayer').textContent = '動画を再生 ▷';
   for (const id of ['timeline', 'previewTime', 'prevFrame', 'nextFrame', 'togglePlayer']) $(id).disabled = Boolean(video.needsFile);
@@ -137,6 +149,7 @@ async function setVideo(video, useSample = false) {
 
 $('videoFile').addEventListener('change', handle(async (event) => {
   const file = event.target.files[0]; if (!file) return;
+  if (!editsSaved()) { event.target.value = ''; return; }
   if (localEngine) {
     setBusy(true); notice('端末内の動画を確認しています…');
     try { await setVideo(await localEngine.openVideo(file)); }
@@ -157,8 +170,9 @@ $('videoFile').addEventListener('change', handle(async (event) => {
   } finally { setBusy(false); $('uploadProgress').hidden = true; event.target.value = ''; }
 }));
 
-$('sampleButton').addEventListener('click', handle(async () => { setBusy(true); notice('フォルダーの動画を確認しています…'); try { await setVideo(await api('/api/sample', jsonOptions('POST', { id: $('sampleSelect').value })), true); } finally { setBusy(false); } }));
+$('sampleButton').addEventListener('click', handle(async () => { if (!editsSaved()) return; setBusy(true); notice('フォルダーの動画を確認しています…'); try { await setVideo(await api('/api/sample', jsonOptions('POST', { id: $('sampleSelect').value })), true); } finally { setBusy(false); } }));
 $('savedResult').addEventListener('click', handle(async () => {
+  if (!editsSaved()) return;
   const version = state.videoVersion; setBusy(true);
   try {
   const job = await api(`/api/jobs/${state.savedJob}`);
@@ -178,15 +192,47 @@ for (const id of ['boxX', 'boxY', 'boxWidth', 'boxHeight']) $(id).addEventListen
   state.box = box; drawFrame();
 });
 function canvasPoint(event) { const rect = $('previewCanvas').getBoundingClientRect(); return { x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)), y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)) }; }
-$('previewCanvas').addEventListener('pointerdown', (event) => { if (state.busy) return; dragStart = canvasPoint(event); $('previewCanvas').setPointerCapture(event.pointerId); });
-$('previewCanvas').addEventListener('pointermove', (event) => { if (!dragStart) return; const point = canvasPoint(event); const box = { x: Math.min(point.x, dragStart.x), y: Math.min(point.y, dragStart.y), width: Math.abs(point.x - dragStart.x), height: Math.abs(point.y - dragStart.y) }; if (validateBox(box)) { state.box = box; syncBoxInputs(); drawFrame(); } });
-for (const name of ['pointerup', 'pointercancel']) $('previewCanvas').addEventListener(name, () => { dragStart = null; });
+$('previewCanvas').addEventListener('pointerdown', event => {
+  if (state.busy || !state.image || dragStart) return;
+  const point = canvasPoint(event), box = { ...state.box }, rect = $('previewCanvas').getBoundingClientRect();
+  const right = box.x + box.width, bottom = box.y + box.height;
+  const near = (a, b, size) => Math.abs(a-b)*size < 19;
+  const edgeX = near(point.x, box.x, rect.width) ? right : near(point.x, right, rect.width) ? box.x : null;
+  const edgeY = near(point.y, box.y, rect.height) ? bottom : near(point.y, bottom, rect.height) ? box.y : null;
+  const inside = point.x >= box.x && point.x <= right && point.y >= box.y && point.y <= bottom;
+  const corner = edgeX !== null && edgeY !== null;
+  dragStart = { id: event.pointerId, box, point: corner ? { x: edgeX, y: edgeY } : point, move: inside && !corner };
+  $('previewCanvas').setPointerCapture(event.pointerId);
+});
+$('previewCanvas').addEventListener('pointermove', event => {
+  if (!dragStart || dragStart.id !== event.pointerId || state.busy) return;
+  const p = canvasPoint(event), { box, point, move } = dragStart;
+  const next = move ? { ...box, x: Math.max(0, Math.min(1-box.width, box.x+p.x-point.x)), y: Math.max(0, Math.min(1-box.height, box.y+p.y-point.y)) }
+    : { x: Math.min(p.x,point.x), y: Math.min(p.y,point.y), width: Math.abs(p.x-point.x), height: Math.abs(p.y-point.y) };
+  if (validateBox(next)) { state.box = next; syncBoxInputs(); drawFrame(); }
+});
+for (const name of ['pointerup','pointercancel','lostpointercapture']) $('previewCanvas').addEventListener(name, event => {
+  if (dragStart?.id === event.pointerId) dragStart = null;
+});
 $('timeline').addEventListener('input', () => { clearTimeout(frameTimer); frameTimer = setTimeout(handle(() => showFrame($('timeline').value)), 180); });
 $('previewTime').addEventListener('change', handle(() => showFrame($('previewTime').value)));
 const displayedTime = () => state.player ? $('player').currentTime : state.frameTime;
 $('prevFrame').addEventListener('click', handle(() => showFrame(displayedTime() - .1)));
 $('nextFrame').addEventListener('click', handle(() => showFrame(displayedTime() + .1)));
-$('useFrame').addEventListener('click', () => { const time = displayedTime(); $('startTime').value = time.toFixed(2); notice(`解析開始を ${formatTime(time)} に設定しました。`); });
+function updateRange() {
+  $('rangeText').textContent = state.video ? '解析区間　' + formatTime(Number($('startTime').value)) + ' 〜 ' + ($('endTime').value ? formatTime(Number($('endTime').value)) : '最後まで') : '';
+}
+$('useFrame').addEventListener('click', () => {
+  const time = displayedTime();
+  if ($('endTime').value && Number($('endTime').value) <= time) $('endTime').value = '';
+  $('startTime').value = time.toFixed(2); updateRange(); notice(`解析開始を ${formatTime(time)} に設定しました。`);
+});
+$('useEnd').addEventListener('click', () => {
+  const time = displayedTime().toFixed(2);
+  if (Number(time) <= Number($('startTime').value)) { notice('終了位置は開始位置より後にしてください。',true); return; }
+  $('endTime').value = time; updateRange(); notice('終了位置を設定しました。');
+});
+for (const id of ['startTime','endTime']) $(id).addEventListener('input',updateRange);
 $('startTime').addEventListener('change', handle(() => showFrame($('startTime').value)));
 $('togglePlayer').addEventListener('click', () => {
   state.player = !state.player; $('player').hidden = !state.player; $('previewCanvas').hidden = state.player; $('previewBadge').hidden = state.player;
@@ -205,16 +251,21 @@ $('profileFile').addEventListener('change', handle(async (event) => {
     if (profile.version !== 1 || !profile.board || !validateBox(profile.board) || !['kioh', 'wars', 'generic'].includes(profile.profile) || !['sente', 'gote'].includes(profile.orientation) || ![6, 12, 30, 60].includes(profile.sampleFps)) throw new Error('対応する盤面設定JSONではありません。');
     if (profile.startTime != null && (!Number.isFinite(profile.startTime) || profile.startTime < 0 || (state.video && profile.startTime >= state.video.duration))) throw new Error('設定の開始時刻が動画の範囲外です。');
     state.box = profile.board; $('profile').value = profile.profile; $('orientation').value = profile.orientation; $('sampleFps').value = profile.sampleFps;
-    if (profile.startTime != null) { $('startTime').value = profile.startTime; $('endTime').value = ''; await showFrame(profile.startTime); }
+    if (profile.startTime != null) { $('startTime').value = profile.startTime; $('endTime').value = ''; updateRange(); await showFrame(profile.startTime); }
     syncBoxInputs(); drawFrame(); notice(`盤面設定を読み込みました。${profile.startTime != null ? '開始時刻も適用しました。' : ''}動画に合うか枠を確認してください。`);
   } finally { event.target.value = ''; }
 }));
 
+function preciseTime(id) {
+  const input = $(id).value, original = state[id];
+  if (original && String(input) === String(original.display)) return original.time ?? null;
+  return input === '' && id === 'endTime' ? null : Number(input);
+}
 function analysisSettings() {
-  return { videoId: state.video.id, startTime: Number($('startTime').value), endTime: $('endTime').value ? Number($('endTime').value) : null, sampleFps: Number($('sampleFps').value), orientation: $('orientation').value, profile: $('profile').value, board: state.box };
+  return { videoId: state.video.id, startTime: preciseTime('startTime'), endTime: preciseTime('endTime'), sampleFps: Number($('sampleFps').value), orientation: $('orientation').value, profile: $('profile').value, board: state.box };
 }
 $('analyzeButton').addEventListener('click', handle(async () => {
-  if (!state.video || state.busy) return;
+  if (!state.video || state.busy || !editsSaved()) return;
   if (!await commitGame()) return;
   setBusy(true); notice('動画から指し手を推定しています。終了までこの画面で確認できます。');
   try {
@@ -269,7 +320,7 @@ if (localEngine) {
   });
   document.addEventListener('kifu-update-request', event => {
     const busy = state.busy || localEngine.canUpdate?.() === false;
-    const edited = state.result && ($('editMoves').value.trim() !== state.result.moves.map(row => row.usi).join('\n') || $('termination').value !== (state.result.termination || ''));
+    const edited = hasUnsavedMoves();
     if (busy || edited) {
       event.preventDefault(); notice(busy ? '動画の読込や解析が終わってから更新してください。' : '入力した指し手の修正を保存してから更新してください。', true); return;
     }
@@ -286,6 +337,7 @@ if (localEngine) {
     handle(pollJob)();
   });
   $('resumeButton').addEventListener('click', handle(async () => {
+    if (!editsSaved()) return;
     setBusy(true);
     try {
       const job = await api(`/api/jobs/${state.job}/resume`, { method: 'POST' });
@@ -297,28 +349,60 @@ if (localEngine) {
 }
 
 const pieceLabels = { P: '歩', L: '香', N: '桂', S: '銀', G: '金', B: '角', R: '飛', K: '玉', '+P': 'と', '+L': '杏', '+N': '圭', '+S': '全', '+B': '馬', '+R': '龍' };
-function renderBoard(sfen) {
+function renderBoard(sfen, usi = '') {
+  const squareIndex = code => /^[1-9][a-i]$/.test(code) ? (code.charCodeAt(1)-97)*9 + 9-Number(code[0]) : -1;
+  const from = squareIndex(usi.slice(0,2)), to = squareIndex(usi.slice(2,4));
   const [position, , hands] = sfen.split(' '); const cells = []; let promoted = false;
   for (const char of position.replaceAll('/', '')) {
     if (/\d/.test(char)) { for (let n = 0; n < Number(char); n++) cells.push(null); }
     else if (char === '+') promoted = true;
     else { cells.push({ label: pieceLabels[(promoted ? '+' : '') + char.toUpperCase()], enemy: char === char.toLowerCase(), promoted }); promoted = false; }
   }
-  $('boardView').replaceChildren(...cells.map((piece) => { const cell = document.createElement('div'); cell.className = `board-square${piece?.enemy ? ' enemy' : ''}${piece?.promoted ? ' promoted' : ''}`; const label = document.createElement('span'); label.textContent = piece?.label ?? ''; cell.append(label); return cell; }));
+  $('boardView').replaceChildren(...cells.map((piece,index) => { const cell = document.createElement('div'); cell.className = `board-square${from === index ? ' source-square' : ''}${to === index ? ' target-square' : ''}${piece?.enemy ? ' enemy' : ''}${piece?.promoted ? ' promoted' : ''}`; const label = document.createElement('span'); label.textContent = piece?.label ?? ''; cell.append(label); return cell; }));
   const stock = [[], []]; if (hands !== '-') for (const match of hands.matchAll(/(\d*)([PLNSGBRplnsgbr])/g)) stock[match[2] === match[2].toLowerCase() ? 1 : 0].push(pieceLabels[match[2].toUpperCase()] + (match[1] || ''));
   $('handsView').textContent = `先手の持駒：${stock[0].join(' ') || 'なし'}　/　後手：${stock[1].join(' ') || 'なし'}`;
 }
 async function selectMove(index, seek = true) {
-  const row = state.result.moves[index]; if (!row) return;
+  const record = state.result, row = record?.moves[index];
+  if (!row) return;
+  state.moveIndex = index;
+  $('previousMove').disabled = index === 0;
+  $('nextMove').disabled = index + 1 === record.moves.length;
+  $('nextReview').disabled = !record.moves.some(item => item.review);
+  $('activeMove').textContent = (index+1) + '手目　' + (index%2 ? '△ ' : '▲ ') + row.label;
+  $('editSelected').textContent = (index+1) + '手目を修正';
+  $('toggleEvidence').hidden = true;
+  showEvidence(false);
   for (const button of $('moveList').children) {
     const selected = Number(button.dataset.index) === index;
     button.classList.toggle('selected', selected);
     button.setAttribute('aria-current', selected ? 'true' : 'false');
     if (selected) $('moveList').scrollTop = Math.max(0, button.offsetTop - $('moveList').offsetTop - $('moveList').clientHeight / 2);
   }
-  renderBoard(row.sfen);
-  if (seek && row.time != null && state.video) { await showFrame(row.time); if (state.player) { $('player').pause(); $('player').currentTime = row.time; } }
+  renderBoard(row.sfen, row.usi);
+  if (!seek || row.time == null || !state.video || state.video.needsFile) return;
+  if (state.player) $('player').pause();
+  await showFrame(row.time);
+  if (record !== state.result || state.moveIndex !== index || !state.image || Math.abs(state.frameTime-row.time) > .06) return;
+  const box = record.settings.board, image = state.image, canvas = $('evidence'), ctx = canvas.getContext('2d');
+  ctx.save();
+  if (record.settings.orientation === 'gote') { ctx.translate(canvas.width,canvas.height); ctx.rotate(Math.PI); }
+  ctx.drawImage(image,box.x*image.naturalWidth,box.y*image.naturalHeight,box.width*image.naturalWidth,box.height*image.naturalHeight,0,0,canvas.width,canvas.height);
+  ctx.restore(); $('toggleEvidence').hidden = false;
+  showEvidence(state.evidenceMode);
 }
+function showEvidence(visible) {
+  $('evidence').hidden = !visible; $('boardView').hidden = Boolean(visible);
+  $('toggleEvidence').textContent = visible ? '推定局面' : '元の映像';
+}
+$('toggleEvidence').addEventListener('click', () => { state.evidenceMode = !state.evidenceMode; showEvidence(state.evidenceMode); });
+$('previousMove').addEventListener('click', handle(() => selectMove(state.moveIndex-1)));
+$('nextMove').addEventListener('click', handle(() => selectMove(state.moveIndex+1)));
+$('nextReview').addEventListener('click', handle(() => {
+  const moves = state.result.moves;
+  const next = moves.findIndex((item,i) => i>state.moveIndex && item.review);
+  return selectMove(next<0 ? moves.findIndex(item=>item.review) : next);
+}));
 function renderResult() {
   const result = state.result; if (!result) return;
   if (state.session) {
@@ -337,22 +421,87 @@ function renderResult() {
     button.addEventListener('click', handle(() => selectMove(index))); return button;
   }));
   $('warnings').replaceChildren(...(result.warnings ?? []).map((warning) => { const p = document.createElement('div'); p.textContent = typeof warning === 'string' ? warning : warning.message; return p; }));
-  $('editMoves').value = result.moves.map((row) => row.usi).join('\n'); $('termination').value = result.termination || '';
+  resetEdits();
   $('downloadKif').href = localEngine ? localEngine.kifLink(result) : `/api/jobs/${state.job}/kif`; $('comparison').textContent = '';
   $('downloadKif').download = state.gameId ? `game-${String(state.session.games.findIndex(game => game.id === state.gameId) + 1).padStart(2, '0')}.kif` : 'record.kif';
   if (localEngine) $('resumeButton').hidden = !localEngine.canResume(state.job);
-  if (result.moves.length) handle(selectMove)(result.moves.length - 1, true); else renderBoard('lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1');
+  state.moveIndex = result.moves.length - 1; state.evidenceMode = false;
+  if (result.moves.length) handle(selectMove)(state.moveIndex, true);
+  else {
+    showEvidence(false); $('toggleEvidence').hidden = true; $('activeMove').textContent = '初期配置';
+    $('editSelected').textContent = '初手を追加';
+    for (const key of ['previousMove','nextMove','nextReview']) $(key).disabled = true;
+    renderBoard('lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1');
+  }
 }
-$('downloadJson').addEventListener('click', () => { if (state.result) downloadObject(state.result, 'analysis.json'); });
+function draftMoves() { return $('editMoves').value.trim().split(/\s+/).filter(Boolean); }
+function closeChoices() {
+  state.choiceRequest = (state.choiceRequest || 0)+1;
+  $('choicesPanel').hidden = true; $('editHint').textContent = '';
+  $('editStep').max = draftMoves().length+1;
+}
+function resetEdits() {
+  $('editMoves').value = state.result.moves.map(row => row.usi).join('\n');
+  $('termination').value = state.result.termination || '';
+  $('editStep').value = Math.max(1, state.result.moves.length); closeChoices();
+}
+async function loadChoices() {
+  if (!state.result || state.busy) return;
+  closeChoices();
+  const request = state.choiceRequest, result = state.result;
+  const index = Number($('editStep').value)-1, moves = draftMoves();
+  if (!Number.isInteger(index) || index<0 || index>moves.length) {
+    $('editHint').textContent = '1〜' + (moves.length+1) + '手目を指定してください。'; return;
+  }
+  $('editHint').textContent = '合法手を確認しています…';
+  try {
+    const options = await api('/api/jobs/'+state.job+'/choices',jsonOptions('POST',{moves:moves.slice(0,index)}));
+    if (result!==state.result || request!==state.choiceRequest) return;
+    $('legalChoices').replaceChildren(...options.map(item=>{
+      const option=document.createElement('option'); option.value=item.usi; option.textContent=item.label; return option;
+    }));
+    if (options.some(opt=>opt.usi===moves[index])) $('legalChoices').value = moves[index];
+    const append = index===moves.length;
+    $('replaceStep').hidden = append || !options.length;
+    $('insertStep').hidden = !options.length;
+    $('insertStep').textContent = append ? '末尾に追加' : '直前に挿入';
+    $('removeStep').hidden = append;
+    $('choiceLabel').textContent = (index+1)+'手目　'+(index%2?'後手':'先手')+'の候補';
+    $('choicesPanel').hidden=false;
+    $('editHint').textContent = options.length ? '下の入力欄に反映します。最後に「修正を保存」を押してください。' : 'この局面の合法手はありません。';
+  } catch(error) {
+    if (result===state.result && request===state.choiceRequest) $('editHint').textContent = error.message;
+  }
+}
+$('editSelected').addEventListener('click',handle(async()=>{
+  $('editMoves').closest?.('details')?.setAttribute('open','');
+  $('editStep').value=Math.max(1,state.moveIndex+1);
+  $('editStep').scrollIntoView?.({block:'center'}); await loadChoices();
+}));
+$('loadChoices').addEventListener('click',handle(loadChoices));
+for (const key of ['editMoves','editStep']) $(key).addEventListener('input', closeChoices);
+$('discardEdits').addEventListener('click',resetEdits);
+for (const key of ['replaceStep','insertStep','removeStep']) $(key).addEventListener('click',()=>{
+  if (state.busy || $('choicesPanel').hidden) return;
+  const index=Number($('editStep').value)-1, moves=draftMoves();
+  moves.splice(index,key==='insertStep'?0:1,...(key==='removeStep'?[]:[$('legalChoices').value]));
+  $('editMoves').value=moves.join('\n'); closeChoices();
+  $('editHint').textContent='入力欄に反映しました。「修正を保存」で全手を確認します。';
+});
+$('downloadKif').addEventListener('click', event => { if (!editsSaved()) event.preventDefault(); });
+$('downloadJson').addEventListener('click', () => { if (state.result && editsSaved()) downloadObject(state.result, 'analysis.json'); });
 $('saveEdits').addEventListener('click', handle(async () => {
   const jobId = state.job, version = state.videoVersion;
   setBusy(true);
   try {
-  const moves = $('editMoves').value.trim().split(/\s+/).filter(Boolean);
+  const moves = draftMoves();
   const result = await api(`/api/jobs/${jobId}/record`, jsonOptions('PUT', { moves, termination: $('termination').value || null }));
   if (jobId !== state.job || version !== state.videoVersion) return;
+  const index = state.moveIndex;
   state.result = result;
-  renderResult(); notice('全手の合法性を確認し、修正した棋譜を保存しました。');
+  renderResult();
+  if (index >= 0 && index < result.moves.length-1) await selectMove(index);
+  notice('全手の合法性を確認し、修正した棋譜を保存しました。');
   } finally { if (jobId === state.job && version === state.videoVersion) setBusy(false); }
 }));
 $('referenceFile').addEventListener('change', handle(async (event) => {
@@ -371,9 +520,19 @@ $('referenceFile').addEventListener('change', handle(async (event) => {
 function hasUnsavedMoves() {
   return state.result && ($('editMoves').value.trim() !== state.result.moves.map(row => row.usi).join('\n') || $('termination').value !== (state.result.termination || ''));
 }
+function editsSaved() {
+  if (!hasUnsavedMoves()) return true;
+  notice('未保存の修正があります。先に指し手の修正を保存してください。', true);
+  $('editMoves').closest?.('details')?.setAttribute('open', '');
+  $('editHint').textContent = '追加や変更を保存するか、「未保存の入力を戻す」を押してください。';
+  $('saveEdits').scrollIntoView?.({ block: 'nearest' });
+  return false;
+}
 function renderGames() {
   if (!localEngine?.getSession) return;
   const games = state.session?.games ?? [];
+  $('analyzeGames').hidden = games.length < 2 || Boolean(state.video?.needsFile);
+  $('removeGame').hidden = !games.length || Boolean(state.video?.needsFile);
   $('gameCount').textContent = `${games.length} 局`;
   $('setupTitle').textContent = state.gameId ? `第${games.findIndex(game => game.id === state.gameId) + 1}局の盤面を合わせる` : '盤面を合わせる';
   const labels = { ready: '未解析', needsReview: '先後を指定', running: '解析中', complete: '解析済み', cancelled: '途中保存', failed: '設定を確認' };
@@ -388,7 +547,7 @@ function renderGames() {
     if (!game.settings.orientation) detail.className = 'needs-review';
     button.append(title, detail); button.addEventListener('click', handle(() => selectGame(game.id))); row.append(check, button); return row;
   }));
-  $('queueMessage').textContent = state.session?.queue.status === 'running' ? '順番に解析しています。停止すると、続きから再開できます。' : state.session?.queue.status === 'paused' ? '一括解析を停止しました。「まとめて解析」で未完了の局から再開します。' : games.length ? '局を選ぶと設定と棋譜を確認できます。チェックした未完了の局を順番に解析します。' : '';
+  $('queueMessage').textContent = games.length===1 && !state.busy ? '先後・開始位置・枠を確認してください。' : state.session?.queue.status === 'running' ? '順番に解析しています。停止すると、続きから再開できます。' : state.session?.queue.status === 'paused' ? '一括解析を停止しました。「まとめて解析」で未完了の局から再開します。' : games.length ? '局を選ぶと設定と棋譜を確認できます。チェックした未完了の局を順番に解析します。' : '';
 }
 async function saveSessionForView(session) {
   const version = state.videoVersion, videoId = state.video?.id;
@@ -397,17 +556,15 @@ async function saveSessionForView(session) {
   state.session = saved; return true;
 }
 async function commitGame() {
-  if (!state.gameId || !state.session) return true;
+  if (!state.gameId || !state.session || state.video?.needsFile) return true;
   const session = JSON.parse(JSON.stringify(state.session)), gameId = state.gameId;
   const game = session.games.find(item => item.id === gameId), settings = analysisSettings();
   const key = s => JSON.stringify([s.startTime, s.endTime ?? null, s.sampleFps, s.profile, s.orientation || null, ...['x', 'y', 'width', 'height'].map(name => s.board[name])]);
-  const changed = key(game.settings) !== key(settings);
-  if (changed) {
-    game.settings = JSON.parse(JSON.stringify(settings)); game.jobId = null; game.moveCount = null;
-    game.status = settings.orientation ? 'ready' : 'needsReview'; game.detection = { ...game.detection, warnings: [], manual: true };
-  }
+  if (key(game.settings) === key(settings)) return true;
+  game.settings = JSON.parse(JSON.stringify(settings)); game.jobId = null; game.moveCount = null;
+  game.status = settings.orientation ? 'ready' : 'needsReview'; game.detection = { ...game.detection, warnings: [], manual: true };
   if (!await saveSessionForView(session)) return false;
-  if (changed && state.gameId === gameId) {
+  if (state.gameId === gameId) {
     state.job = null; state.result = null; state.savedJob = null;
     $('resultBody').hidden = true; $('emptyResult').hidden = false; $('savedResult').hidden = true; $('resumeButton').hidden = true; $('moveCount').textContent = '0 手';
   }
@@ -433,7 +590,7 @@ async function selectGame(id, savePrevious = true) {
     if (version !== state.videoVersion) return;
     if (job.result) { state.result = job.result; renderResult(); }
   }
-  if (version === state.videoVersion) await showFrame(game.settings.startTime);
+  if (version === state.videoVersion && !state.result?.moves.length) await showFrame(game.settings.startTime);
   if (version !== state.videoVersion || selection !== state.selectionRequest) return;
   $('removeGame').disabled = state.busy || state.video.needsFile;
   if (savePrevious) notice(`第${state.session.games.indexOf(game) + 1}局を開きました。開始・終了時刻、枠、先後はこの局に保存されます。`);
@@ -474,15 +631,22 @@ if (localEngine?.getSession) {
       notice('盤面の枠を補正しました。緑の9×9の線がマス目に重なるか確認してください。');
     } finally { if (version === state.videoVersion) setBusy(false); }
   }));
-  $('findGames').addEventListener('click', handle(async () => {
+  for (const id of ['findFirst','findGames']) $(id).addEventListener('click', handle(async () => {
     if (hasUnsavedMoves()) throw new Error('先に指し手の修正を保存してください。');
     if (!await commitGame()) return;
     state.scanning = true; setBusy(true);
     $('progressArea').hidden = false; $('cancelButton').disabled = false; $('analysisProgress').value = 0;
     notice('動画から初期配置と初手を探しています。見つかった局は端末内に保存します。');
     try {
-      state.session = await localEngine.discoverGames(state.video.id, analysisSettings());
+      state.session = await localEngine.discoverGames(state.video.id, analysisSettings(), id==='findFirst');
       if (state.session.games.length) await selectGame(state.session.games[0].id, false);
+      if (id==='findFirst' && state.session.discovery.firstOnly) {
+        $('progressMessage').textContent = '初期配置を検出しました';
+        $('progressDetail').textContent = '先後と盤の枠を確認して「棋譜を起こす」を押してください。';
+        $('analysisProgress').value = 100;
+        notice('一局目の設定を開きました。終了位置を指定しなければ動画の最後まで解析します。');
+        return;
+      }
       notice(`${state.session.games.length}局の候補があります。${state.session.discovery.cancelled ? '探索は途中で停止しました。再探索で続きも確認できます。' : '各局の開始位置・先後を確認してください。見つからない局は手動で追加できます。'}`);
     } finally { state.scanning = false; setBusy(false); $('cancelButton').disabled = true; }
   }));

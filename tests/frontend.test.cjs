@@ -148,6 +148,40 @@ test('動画用設定JSONの開始時刻をプレビューと解析に適用す�
   assert.match(app.element('notice').textContent, /開始時刻も適用/);
 });
 
+test('修正の未保存時は動画切替・再解析・保存済み結果の読込と古い棋譜の書出しを止める', async () => {
+  const app = harness(() => { throw Error('通信禁止'); });
+  app.state.video = { id: 'video', duration: 60 }; app.state.result = { moves: [] };
+  app.setBusy(false); app.element('editMoves').value = '7g7f';
+  for (const id of ['sampleButton', 'savedResult', 'analyzeButton', 'downloadJson']) await app.element(id).listeners.click();
+  const target = { files: [{}], value: 'selected' };
+  await app.element('videoFile').listeners.change({ target }); assert.equal(target.value, '');
+  let refused = false;
+  app.element('downloadKif').listeners.click({ preventDefault() { refused = true; } });
+  assert.equal(refused, true); assert.match(app.element('notice').textContent, /未保存/);
+  assert.equal(app.element('editMoves').value, '7g7f'); assert.equal(app.state.busy, false);
+});
+
+test('動画を再選択していなくても別の局を閲覧できる', async () => {
+  const settings = { videoId: 'video', startTime: 0, endTime: null, board: { x: 0, y: 0, width: 1, height: 1 }, profile: 'wars', orientation: 'sente', sampleFps: 12 };
+  const engine = { getSession: async () => ({}), saveSession: async () => { throw Error('保存不可'); },
+    request: async path => path === '/api/sample' ? new Promise(() => {}) : { result: { settings, moves: [] } },
+    kifLink: () => 'blob:kif', canResume: () => false };
+  const app = harness(null, engine); app.state.video = { id: 'video', duration: 60, needsFile: true };
+  app.state.session = { videoId: 'video', queue: { status: 'idle' }, games: ['a','b'].map(id => ({ id, jobId: id, settings })) };
+  await app.selectGame('a', false); await app.selectGame('b');
+  assert.equal(app.state.job, 'b'); assert.equal(app.state.gameId, 'b'); assert.ok(app.state.result);
+});
+
+test('探索時刻の表示だけを丸めて解析には元のフレーム時刻を渡す', () => {
+  const app=harness(null); app.state.video={id:'video'};
+  const settings={startTime:2.8833333333333333, endTime:10.1111111, board:{x:0,y:0,width:1,height:1}};
+  app.restoreSettings(settings);
+  assert.equal(app.element('startTime').value,2.883);
+  assert.equal(app.analysisSettings().startTime,settings.startTime);
+  assert.equal(app.analysisSettings().endTime,settings.endTime);
+  app.element('endTime').value='8.74'; assert.equal(app.analysisSettings().endTime,8.74);
+});
+
 test('局の設定変更と切替は他局の先後・盤枠・棋譜を変更しない', async () => {
   const engine = { getSession: async () => ({}), saveSession: async session => structuredClone(session),
     request: async () => new Promise(() => {}), frameBlob: async () => ({}), storageKey: key => key };

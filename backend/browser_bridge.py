@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 from backend.recognition import FrameRecognizer
 from backend.auto_setup import autoBoard, GameScanner
-from backend.records import compareMoves, exportRecord, parseRecord, replayMoves
+from backend.records import compareMoves, exportRecord, legalChoices, parseRecord, replayMoves
 
 recognizer = None
 scanner = None
@@ -60,6 +60,8 @@ def bridgeCall(method, payload, pixels=None):
         result = recognizer.result(value.get('elapsedSeconds', 0), value.get('cancelled', False))
         result['kif'] = exportRecord([row['usi'] for row in result['moves']])
         result = {'result': result, 'checkpoint': recognizer.checkpoint()}
+    elif method == 'choices':
+        result = legalChoices(value['moves'])
     elif method == 'edit':
         result = value['result']
         rows = replayMoves(value['moves'])
